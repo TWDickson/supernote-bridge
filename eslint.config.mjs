@@ -4,7 +4,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-	globalIgnores(["main.js", "node_modules", "coverage"]),
+	globalIgnores(["main.js", "dist", "node_modules", "coverage"]),
 	...obsidianmd.configs.recommended,
 	{
 		languageOptions: {
@@ -30,6 +30,18 @@ export default defineConfig([
 		rules: {
 			"obsidianmd/no-nodejs-modules": "off",
 			"obsidianmd/rule-custom-message": "off",
+		},
+	},
+	{
+		// The headless runner is a Node CLI: it prints, uses fetch, and reads a
+		// vault's config folder from disk by name.
+		files: ["src/cli/**/*.ts"],
+		languageOptions: { globals: globals.node },
+		rules: {
+			"obsidianmd/no-nodejs-modules": "off",
+			"obsidianmd/rule-custom-message": "off",
+			"obsidianmd/hardcoded-config-path": "off",
+			"no-restricted-globals": "off",
 		},
 	},
 ]);

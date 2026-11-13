@@ -38,6 +38,29 @@ made in Obsidian sent back to the server.
 
 Requires Obsidian 1.13.0 or later. Works on desktop and mobile.
 
+## Headless sync (no Obsidian running)
+
+The plugin only syncs while Obsidian is open on a device with sync turned on.
+`supernote-bridge-sync` runs the same sync from the command line against a
+vault folder on disk, such as a copy kept current by Obsidian's headless
+sync client (`obsidian-headless`) on an always-on machine. Obsidian Sync then carries the notes to every device. It can run
+alongside devices that sync with the plugin: both write the same text.
+
+```sh
+npm ci && npm run build          # → dist/supernote-bridge-sync.mjs (Node ≥ 22)
+# an app token from the server (Settings → App tokens), readable only by you:
+mkdir -p ~/.config/supernote-bridge && install -m 600 /dev/null ~/.config/supernote-bridge/token
+# …then paste the token into that file
+node dist/supernote-bridge-sync.mjs --vault /path/to/vault --include Note --dry-run
+```
+
+It reads the plugin's settings (server URL, folder rules, reflow) from the
+vault's `.obsidian/plugins/supernote-bridge/data.json`, so the plugin must be
+set up once in that vault and plugin settings must sync to it. Which device
+folders to sync is set with `--include` / `--exclude`. `--help` lists the
+rest. Schedule it with cron or launchd; `--quiet` prints only changes and
+errors.
+
 ## Development
 
 ```sh

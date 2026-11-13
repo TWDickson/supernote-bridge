@@ -5,6 +5,7 @@ import type { ServerFile, TranscriptPage } from "../api/types";
 import { DEFAULT_SETTINGS } from "../settings/settings";
 import { parseBlocks } from "../sync/blocks";
 import { DEFAULT_SELECTION, type FolderSelection } from "../sync/selection";
+import { ObsidianNoteStore } from "./ObsidianNoteStore";
 import { SyncRunner } from "./SyncRunner";
 
 const BIG_ID = "770747265093468819";
@@ -56,7 +57,7 @@ describe("SyncRunner", () => {
 		vault = new MemoryVault();
 		settings = { ...DEFAULT_SETTINGS, folderRules: [{ supernotePrefix: "Note/Work", vaultFolder: "Work/Handwritten" }] };
 		selection = DEFAULT_SELECTION;
-		runner = new SyncRunner(vault.app as never, server.client, () => settings, () => selection);
+		runner = new SyncRunner(new ObsidianNoteStore(vault.app as never), server.client, () => settings, () => selection);
 
 		server.folder("10", "0", "Note");
 		server.folder("11", "10", "Work");
@@ -106,7 +107,7 @@ describe("SyncRunner", () => {
 		expect(fresh).not.toContain("sn_synced");
 
 		vault.files.set(path, fresh.replace("---\n", '---\nsn_synced: "2026-10-30T19:00:00Z"\nsn_md5: "m2"\n'));
-		const otherDevice = new SyncRunner(vault.app as never, server.client, () => settings, () => selection);
+		const otherDevice = new SyncRunner(new ObsidianNoteStore(vault.app as never), server.client, () => settings, () => selection);
 		await otherDevice.run();
 
 		expect(vault.files.get(path)).toBe(fresh);
@@ -140,7 +141,7 @@ describe("SyncRunner", () => {
 		vault.files.set(path, (vault.files.get(path) ?? "").replace("second idea", "second idea, fixed"));
 		server.setPages(BIG_ID, ["first idea", "second idea, re-read"]);
 
-		const changed = await runner.takeServerText(vault.app.vault.getAbstractFileByPath(path) as never, [`P${BIG_ID}-1`]);
+		const changed = await runner.takeServerText(path, [`P${BIG_ID}-1`]);
 
 		expect(changed).toBe(1);
 		expect(parseBlocks(vault.files.get(path) ?? "").map((b) => b.text)).toEqual(["first idea", "second idea, re-read"]);

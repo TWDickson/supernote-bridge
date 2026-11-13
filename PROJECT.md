@@ -288,6 +288,14 @@ exists.
       (found in 0.1.0). Fine at ~30 notebooks; SV-2 makes it incremental.
 - [~] **PL-6** commands: *Sync now* ✅, sign in/out ✅, ribbon + status bar ✅;
       *Sync this note* / *Open on server* not yet
+- [x] **PL-7b** headless runner (`supernote-bridge-sync`, `src/cli/`): the
+      same `SyncRunner` against a vault folder on disk (`FsNoteStore`) and Node
+      `fetch`, with an app token. Reads the plugin's synced `data.json` from the
+      vault; folder selection comes from `--include/--exclude`. Run on the server
+      against the obsidian-headless vault so notes arrive without any desktop
+      open. Runs alongside plugin devices: both write the same bytes. Its
+      frontmatter edits rewrite only changed lines (no YAML parser), so a moved
+      notebook's `sn_source` may be quoted differently than Obsidian would.
 - [x] **PL-7** "Last Supernote sync" report (modal, stored per device): per note, pages updated, edited pages kept, conflicts, links that no longer fit, errors; opened from the sync notice, the status bar or a command
 
 ### P2 — Structure (needs SV-3)

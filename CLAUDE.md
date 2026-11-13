@@ -38,11 +38,19 @@ Never edit the production checkout directly.
 
 ## Architecture rules
 
-- **Pure modules don't import `obsidian`.** `src/sync/` and `src/api/types/`
-  must run in plain vitest; `src/integration/boundaries.test.ts` enforces it.
-  Add new pure directories to its list in the same commit.
-- **Network only through `requestUrl`**, via `SupernoteClient` — never `fetch`.
-- **Vault writes only from `src/vault/`**: `Vault.process()` for bodies,
+- **Pure modules don't import `obsidian`.** `src/sync/`, `src/api/` (but
+  nothing Obsidian-side), `src/vault/SyncRunner.ts` and `src/cli/` must run
+  in plain Node; `src/integration/boundaries.test.ts` enforces it. Add new
+  pure directories to its list in the same commit.
+- **The sync engine is shared.** `SyncRunner` talks only to a `NoteStore`
+  (`src/sync/store.ts`) and `SupernoteClient`, which takes an `HttpClient`
+  (`src/api/http.ts`). The plugin plugs in `ObsidianNoteStore` + `requestUrl`;
+  the headless runner (`src/cli/`, bundled to `dist/supernote-bridge-sync.mjs`)
+  plugs in `FsNoteStore` + `fetch`. Sync behaviour changes go in the engine so
+  both stay byte-identical.
+- **Plugin network only through `requestUrl`**, via `SupernoteClient` — never
+  `fetch` (only `src/cli/` may use it).
+- **Plugin vault writes only from `src/vault/`**: `Vault.process()` for bodies,
   `FileManager.processFrontMatter()` for frontmatter, `normalizePath()` on
   every constructed path. Raw frontmatter strings only at file creation.
 - **Frontmatter keys are `sn_*`** and named once in `src/sync/schema.ts`.

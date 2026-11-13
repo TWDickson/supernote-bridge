@@ -1,4 +1,4 @@
-import { requestUrl, type RequestUrlResponse } from "obsidian";
+import type { HttpClient, HttpResponse } from "./http";
 import {
 	fileIdBody,
 	listFolderBody,
@@ -20,13 +20,12 @@ export class SupernoteApiError extends Error {
 const PAGE_SIZE = 100;
 
 /**
- * Thin typed wrapper over the sync server's HTTP API.
- *
- * Goes through Obsidian's `requestUrl` rather than `fetch`: it is not subject
- * to CORS and behaves the same on desktop and mobile.
+ * Thin typed wrapper over the sync server's HTTP API. The transport is
+ * passed in, so the same client runs in the plugin and headless.
  */
 export class SupernoteClient {
 	constructor(
+		private readonly http: HttpClient,
 		private readonly baseUrl: () => string,
 		/** A bearer token; `forceRefresh` asks for a new one after a 401. */
 		private readonly bearer: (forceRefresh?: boolean) => Promise<string | null>,
@@ -34,7 +33,7 @@ export class SupernoteClient {
 
 	/** Unauthenticated liveness check. */
 	async health(): Promise<void> {
-		const response = await requestUrl({ url: `${this.baseUrl()}/api/health`, throw: false });
+		const response = await this.http({ url: `${this.baseUrl()}/api/health` });
 		if (response.status !== 200) throw new SupernoteApiError("The server didn't answer its health check", response.status);
 	}
 
@@ -66,17 +65,16 @@ export class SupernoteClient {
 		});
 	}
 
-	private async post(path: string, body: string, allowStatus: number[] = []): Promise<RequestUrlResponse> {
+	private async post(path: string, body: string, allowStatus: number[] = []): Promise<HttpResponse> {
 		const send = async (forceRefresh: boolean) => {
 			const token = await this.bearer(forceRefresh);
 			if (!token) throw new SupernoteApiError("Not signed in", 401);
-			return requestUrl({
+			return this.http({
 				url: `${this.baseUrl()}${path}`,
 				method: "POST",
 				contentType: "application/json",
 				headers: { Authorization: `Bearer ${token}` },
 				body,
-				throw: false,
 			});
 		};
 		let response = await send(false);

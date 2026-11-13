@@ -1,5 +1,6 @@
-import { type Editor, type MarkdownFileInfo, type MarkdownView, Notice, Plugin, TFile } from "obsidian";
+import { type Editor, type MarkdownFileInfo, type MarkdownView, Notice, Plugin, requestUrl, TFile } from "obsidian";
 import { SupernoteClient } from "./api/client";
+import type { HttpClient } from "./api/http";
 import { AuthManager } from "./auth/AuthManager";
 import { CALLBACK_ACTION } from "./auth/oauth";
 import { DeviceStore } from "./device";
@@ -9,6 +10,7 @@ import { SupernoteBridgeSettingTab } from "./settings/SettingsTab";
 import { settleObsidianSync } from "./vault/obsidianSync";
 import { isLocallyEdited, parseBlocks } from "./sync/blocks";
 import { FM } from "./sync/schema";
+import { ObsidianNoteStore } from "./vault/ObsidianNoteStore";
 import { ConfirmModal, SyncReportModal } from "./vault/SyncReportModal";
 import { type PageRef, SyncRunner, type SyncReport } from "./vault/SyncRunner";
 
@@ -35,11 +37,12 @@ export default class SupernoteBridgePlugin extends Plugin {
 			() => this.settings.tokenSecretId,
 		);
 		this.client = new SupernoteClient(
+			obsidianHttp,
 			() => this.settings.serverUrl,
 			(forceRefresh) => this.auth.bearer(forceRefresh),
 		);
 		this.runner = new SyncRunner(
-			this.app,
+			new ObsidianNoteStore(this.app),
 			this.client,
 			() => this.settings,
 			() => this.device.folderSelection,
@@ -184,7 +187,7 @@ export default class SupernoteBridgePlugin extends Plugin {
 			return;
 		}
 		try {
-			const changed = await this.runner.takeServerText(file, pages.map((p) => p.pageId));
+			const changed = await this.runner.takeServerText(file.path, pages.map((p) => p.pageId));
 			new Notice(changed ? `Took the server's text for ${changed} ${changed === 1 ? "page" : "pages"}.` : "Those pages already match the server.");
 		} catch (err) {
 			new Notice(`Couldn't take the server's text: ${(err as Error).message}`);
@@ -230,6 +233,17 @@ export default class SupernoteBridgePlugin extends Plugin {
 		this.statusBar?.setText(last ? `Supernote: synced ${new Date(last).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "");
 	}
 }
+
+const obsidianHttp: HttpClient = async (request) => {
+	const response = await requestUrl({ ...request, throw: false });
+	let json: unknown;
+	try {
+		json = response.json;
+	} catch (_err) {
+		/* Not JSON; callers only look at the status then. */
+	}
+	return { status: response.status, json };
+};
 
 function summarize(report: SyncReport): string {
 	const lines = [

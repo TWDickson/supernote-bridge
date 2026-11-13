@@ -5,7 +5,16 @@ import { describe, expect, it } from "vitest";
 /* Modules that must run outside Obsidian (the sync engine is tested with
    synthetic notebooks in plain vitest). Add a directory or file here when you
    create a new pure module. */
-const PURE_PATHS = ["src/sync", "src/auth/oauth.ts", "src/auth/pkce.ts", "src/api/types.ts"];
+const PURE_PATHS = [
+	"src/sync",
+	"src/auth/oauth.ts",
+	"src/auth/pkce.ts",
+	"src/api/types.ts",
+	"src/api/http.ts",
+	"src/api/client.ts",
+	"src/vault/SyncRunner.ts",
+	"src/cli",
+];
 
 function tsFiles(target: string): string[] {
 	if (!statSync(target).isDirectory()) return [target];

@@ -33,9 +33,24 @@ const context = await esbuild.context({
 	outfile: "main.js",
 });
 
+/* The headless runner. `obsidian` is deliberately not external: if anything
+   it bundles reaches for the Obsidian API, the build fails here. */
+const cli = await esbuild.context({
+	entryPoints: ["src/cli/headless.ts"],
+	bundle: true,
+	platform: "node",
+	format: "esm",
+	target: "node22",
+	banner: { js: "#!/usr/bin/env node" },
+	logLevel: "info",
+	sourcemap: prod ? false : "inline",
+	treeShaking: true,
+	outfile: "dist/supernote-bridge-sync.mjs",
+});
+
 if (prod) {
-	await context.rebuild();
-	await context.dispose();
+	await Promise.all([context.rebuild(), cli.rebuild()]);
+	await Promise.all([context.dispose(), cli.dispose()]);
 } else {
-	await context.watch();
+	await Promise.all([context.watch(), cli.watch()]);
 }

@@ -1,4 +1,3 @@
-import { type App, normalizePath, TFile } from "obsidian";
 import type { SupernoteClient } from "../api/client";
 import type { ServerFile, TranscriptPage } from "../api/types";
 import type { SupernoteBridgeSettings } from "../settings/settings";
@@ -7,6 +6,7 @@ import { cleanPath, notebookName, vaultFolderFor } from "../sync/paths";
 import { isSelected, shouldWalkInto, type FolderSelection } from "../sync/selection";
 import { reflowText } from "../sync/reflow";
 import { FM, LEGACY_KEYS, renderNewNote } from "../sync/schema";
+import type { NoteStore } from "../sync/store";
 
 interface Notebook {
 	file: ServerFile;
@@ -54,11 +54,12 @@ export interface SyncReport {
 /**
  * One read-only pull: every synced notebook on the server becomes, or
  * updates, one note in the vault. Notes are found by `sn_file_id`, so the user
- * can rename or move them.
+ * can rename or move them. Runs against any note store, so the plugin and the
+ * headless runner write the same bytes.
  */
 export class SyncRunner {
 	constructor(
-		private readonly app: App,
+		private readonly store: NoteStore,
 		private readonly client: SupernoteClient,
 		private readonly settings: () => SupernoteBridgeSettings,
 		private readonly selection: () => FolderSelection,
@@ -94,7 +95,7 @@ export class SyncRunner {
 	/* Every sync reads every notebook's text. The .note file's md5 can't stand
 	   in for it: OCR finishes after upload, and a re-read (e.g. by Claude)
 	   rewrites a page's text on the server without touching the file. */
-	private async syncNotebook(notebook: Notebook, existing: TFile | null, report: SyncReport): Promise<void> {
+	private async syncNotebook(notebook: Notebook, existing: string | null, report: SyncReport): Promise<void> {
 		const transcript = await this.client.transcript(notebook.file.id);
 		if (transcript === null) {
 			report.waitingForOcr++;
@@ -112,15 +113,15 @@ export class SyncRunner {
 
 		let outcomes: PageOutcome[] = [];
 		let changed = false;
-		await this.app.vault.process(existing, (content) => {
+		await this.store.process(existing, (content) => {
 			const merged = mergeBlocks(content, pages);
 			outcomes = merged.outcomes;
 			changed = merged.content !== content;
 			return merged.content;
 		});
-		const frontmatter = this.app.metadataCache.getFileCache(existing)?.frontmatter ?? {};
+		const frontmatter = this.store.frontmatter(existing);
 		if (frontmatter[FM.source] !== notebook.path || LEGACY_KEYS.some((key) => key in frontmatter)) {
-			await this.app.fileManager.processFrontMatter(existing, (fm: Record<string, unknown>) => {
+			await this.store.processFrontMatter(existing, (fm) => {
 				fm[FM.source] = notebook.path;
 				for (const key of LEGACY_KEYS) delete fm[key];
 			});
@@ -128,7 +129,7 @@ export class SyncRunner {
 
 		const ref = (pageId: string): PageRef => ({ pageId, page: pages.findIndex((p) => p.pageId === pageId) + 1 });
 		const note: NoteReport = {
-			path: existing.path,
+			path: existing,
 			created: false,
 			updatedPages: outcomes.filter((o) => o.kind === "updated" || o.kind === "added" || o.kind === "removed").length,
 			edited: outcomes.filter((o) => o.kind === "local-edit").map((o) => ref(o.pageId)),
@@ -138,8 +139,8 @@ export class SyncRunner {
 		if (note.updatedPages || note.edited.length || note.conflicts.length) report.notes.push(note);
 
 		report.localEdits += note.edited.length;
-		if (note.conflicts.length) report.conflicts.push(existing.path);
-		for (const lost of note.lostMarkup) report.lostMarkup.push(`${existing.path}: ${lost.markup}`);
+		if (note.conflicts.length) report.conflicts.push(existing);
+		for (const lost of note.lostMarkup) report.lostMarkup.push(`${existing}: ${lost.markup}`);
 		if (changed) report.updated++;
 		else report.unchanged++;
 	}
@@ -150,14 +151,14 @@ export class SyncRunner {
 	 * added there are kept where their words still are. Returns how many pages
 	 * changed.
 	 */
-	async takeServerText(file: TFile, pageIds: readonly string[]): Promise<number> {
-		const id = this.app.metadataCache.getFileCache(file)?.frontmatter?.[FM.fileId] as unknown;
+	async takeServerText(path: string, pageIds: readonly string[]): Promise<number> {
+		const id = this.store.frontmatter(path)[FM.fileId];
 		if (typeof id !== "string" && typeof id !== "number") throw new Error("This note isn't synced from a notebook.");
 		const transcript = await this.client.transcript(String(id));
 		if (transcript === null) throw new Error("The server has no text for this notebook yet.");
 		const pages = this.pagesFrom(transcript);
 		let changedPages = 0;
-		await this.app.vault.process(file, (content) => {
+		await this.store.process(path, (content) => {
 			const merged = mergeBlocks(content, pages, new Set(pageIds));
 			changedPages = merged.outcomes.filter((o) => o.kind === "updated" && pageIds.includes(o.pageId)).length;
 			return merged.content;
@@ -174,22 +175,23 @@ export class SyncRunner {
 
 	private async create(notebook: Notebook, content: string): Promise<string> {
 		const { folderRules, vaultRoot } = this.settings();
-		const folder = normalizePath(vaultFolderFor(notebook.path, folderRules, vaultRoot) || "/");
-		if (folder !== "/" && !this.app.vault.getFolderByPath(folder)) await this.app.vault.createFolder(folder);
+		const folder = vaultFolderFor(notebook.path, folderRules, vaultRoot);
+		await this.store.ensureFolder(folder);
 		const base = notebookName(notebook.path);
-		let path = normalizePath(`${folder}/${base}.md`);
+		const inFolder = (name: string) => (folder ? `${folder}/${name}.md` : `${name}.md`);
+		let path = inFolder(base);
 		/* A note of the same name that isn't this notebook's stays untouched. */
-		if (this.app.vault.getAbstractFileByPath(path)) path = normalizePath(`${folder}/${base} (${notebook.file.id}).md`);
-		await this.app.vault.create(path, content);
+		if (this.store.exists(path)) path = inFolder(`${base} (${notebook.file.id})`);
+		await this.store.create(path, content);
 		return path;
 	}
 
 	/** Notes already written for a notebook, by server file id. */
-	private indexNotes(): Map<string, TFile> {
-		const index = new Map<string, TFile>();
-		for (const file of this.app.vault.getMarkdownFiles()) {
-			const id = this.app.metadataCache.getFileCache(file)?.frontmatter?.[FM.fileId] as unknown;
-			if (typeof id === "string" || typeof id === "number") index.set(String(id), file);
+	private indexNotes(): Map<string, string> {
+		const index = new Map<string, string>();
+		for (const { path, frontmatter } of this.store.notes()) {
+			const id = frontmatter[FM.fileId];
+			if (typeof id === "string" || typeof id === "number") index.set(String(id), path);
 		}
 		return index;
 	}
