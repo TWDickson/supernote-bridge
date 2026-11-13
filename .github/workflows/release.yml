@@ -42,7 +42,9 @@ jobs:
       - run: npm run check
 
       # A pre-release suffix (0.1.0-beta.1) publishes as a GitHub pre-release,
-      # which BRAT only installs for users who opted into betas.
+      # which BRAT only installs for users who opted into betas. BRAT takes only
+      # the three plugin files; the headless runner rides along for people who
+      # run it standalone.
       - name: Create release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -52,4 +54,4 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" $PRERELEASE \
             --title "${GITHUB_REF_NAME}" \
             --generate-notes \
-            main.js manifest.json styles.css
+            main.js manifest.json styles.css dist/supernote-bridge-sync.mjs

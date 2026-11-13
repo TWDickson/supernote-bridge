@@ -46,12 +46,16 @@ vault folder on disk, such as a copy kept current by Obsidian's headless
 sync client (`obsidian-headless`) on an always-on machine. Obsidian Sync then carries the notes to every device. It can run
 alongside devices that sync with the plugin: both write the same text.
 
+It's one self-contained file that needs only Node ≥ 22. Download
+`supernote-bridge-sync.mjs` from the
+[latest release](https://github.com/TWDickson/supernote-bridge/releases/latest)
+(or build it: `npm ci && npm run build` → `dist/supernote-bridge-sync.mjs`).
+
 ```sh
-npm ci && npm run build          # → dist/supernote-bridge-sync.mjs (Node ≥ 22)
 # an app token from the server (Settings → App tokens), readable only by you:
 mkdir -p ~/.config/supernote-bridge && install -m 600 /dev/null ~/.config/supernote-bridge/token
 # …then paste the token into that file
-node dist/supernote-bridge-sync.mjs --vault /path/to/vault --include Note --dry-run
+node supernote-bridge-sync.mjs --vault /path/to/vault --include Note --dry-run
 ```
 
 It reads the plugin's settings (server URL, folder rules, reflow) from the
