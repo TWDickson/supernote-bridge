@@ -39,7 +39,7 @@ export interface SyncReport {
 	created: number;
 	updated: number;
 	unchanged: number;
-	/** Notebooks whose OCR hasn't produced text yet. */
+	/** Notebooks with no text yet, or with pages whose text is kept until they are read again. */
 	waitingForOcr: number;
 	/** Pages corrected in Obsidian; kept, and sent back in a later version. */
 	localEdits: number;
@@ -97,7 +97,10 @@ export class SyncRunner {
 	   rewrites a page's text on the server without touching the file. */
 	private async syncNotebook(notebook: Notebook, existing: string | null, report: SyncReport): Promise<void> {
 		const transcript = await this.client.transcript(notebook.file.id);
-		if (transcript === null) {
+		/* No pages means no text yet, not an empty notebook: the server drops
+		   the whole list when no page has text. Merging it would remove every
+		   block in the note. */
+		if (!transcript?.length) {
 			report.waitingForOcr++;
 			return;
 		}
@@ -138,6 +141,7 @@ export class SyncRunner {
 		};
 		if (note.updatedPages || note.edited.length || note.conflicts.length) report.notes.push(note);
 
+		if (outcomes.some((o) => o.kind === "pending")) report.waitingForOcr++;
 		report.localEdits += note.edited.length;
 		if (note.conflicts.length) report.conflicts.push(existing);
 		for (const lost of note.lostMarkup) report.lostMarkup.push(`${existing}: ${lost.markup}`);
@@ -155,7 +159,7 @@ export class SyncRunner {
 		const id = this.store.frontmatter(path)[FM.fileId];
 		if (typeof id !== "string" && typeof id !== "number") throw new Error("This note isn't synced from a notebook.");
 		const transcript = await this.client.transcript(String(id));
-		if (transcript === null) throw new Error("The server has no text for this notebook yet.");
+		if (!transcript?.length) throw new Error("The server has no text for this notebook yet.");
 		const pages = this.pagesFrom(transcript);
 		let changedPages = 0;
 		await this.store.process(path, (content) => {
@@ -170,7 +174,7 @@ export class SyncRunner {
 		const reflow = this.settings().reflowProse;
 		return [...transcript]
 			.sort((a, b) => a.pageIndex - b.pageIndex)
-			.map((p) => ({ pageId: p.pageId, text: reflow ? reflowText(p.text ?? "") : (p.text ?? "") }));
+			.map((p) => ({ pageId: p.pageId, text: reflow && p.text !== null ? reflowText(p.text) : p.text }));
 	}
 
 	private async create(notebook: Notebook, content: string): Promise<string> {

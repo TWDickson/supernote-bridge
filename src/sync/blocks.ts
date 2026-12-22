@@ -3,7 +3,9 @@ import { reapplyMarkup, stripMarkup } from "./markup";
 /** One page of a notebook as the server has it. */
 export interface ServerPage {
 	pageId: string;
-	text: string;
+	/** Null while the server hasn't read the page: new, or changed and waiting
+	 *  for OCR. A page read and found blank is "". */
+	text: string | null;
 }
 
 /** A page block found in a note. `hash` is the hash of the server text the
@@ -17,6 +19,8 @@ export interface NoteBlock {
 /** What happened to a page during a merge, for the sync report. */
 export type PageOutcome =
 	| { kind: "unchanged"; pageId: string }
+	/** The server has no text for the page yet: the note keeps what it has. */
+	| { kind: "pending"; pageId: string }
 	/** `lostMarkup`: links, tags or block ids the user added that no longer fit the new text. */
 	| { kind: "updated"; pageId: string; lostMarkup?: string[] }
 	| { kind: "added"; pageId: string }
@@ -61,8 +65,8 @@ function matchesHash(text: string, hash: string): boolean {
 	return hashPlain(text) === hash || hashText(text) === hash;
 }
 
-export function renderBlock(page: ServerPage, text = page.text): string {
-	return `%% sn:page id=${page.pageId} hash=${hashPlain(page.text)} %%\n${normalizeText(text)}\n%% sn:end %%`;
+export function renderBlock(page: ServerPage, text = page.text ?? ""): string {
+	return `%% sn:page id=${page.pageId} hash=${hashPlain(page.text ?? "")} %%\n${normalizeText(text)}\n%% sn:end %%`;
 }
 
 /** Every page block in a note, in order, with where it sits. */
@@ -88,8 +92,9 @@ export function isLocallyEdited(block: NoteBlock): boolean {
  *
  * Text outside blocks is never touched. A block nobody edited follows the
  * server. A block edited in Obsidian is kept as it is, whether or not the
- * server changed too. New server pages are inserted after the block of the
- * page before them, so they keep notebook order.
+ * server changed too. A page the server hasn't read yet keeps its block, since
+ * missing text says nothing about what is on the page. New server pages are
+ * inserted after the block of the page before them, so they keep notebook order.
  */
 export function mergeBlocks(
 	content: string,
@@ -124,6 +129,11 @@ export function mergeBlocks(
 			continue;
 		}
 		anchor = block.end;
+		if (page.text === null) {
+			const kind = isLocallyEdited(block) ? "local-edit" : block.text === "" ? "unchanged" : "pending";
+			outcomes.push({ kind, pageId: page.pageId });
+			continue;
+		}
 		const serverUnchanged = matchesHash(page.text, block.hash);
 		if (isLocallyEdited(block) && !takeServer.has(page.pageId)) {
 			outcomes.push({ kind: serverUnchanged ? "local-edit" : "conflict", pageId: page.pageId });

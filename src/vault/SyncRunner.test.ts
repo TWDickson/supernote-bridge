@@ -25,7 +25,7 @@ class FakeServer {
 		this.setPages(id, pages);
 	}
 
-	setPages(id: string, pages: string[]): void {
+	setPages(id: string, pages: Array<string | null>): void {
 		this.transcripts.set(
 			id,
 			pages.map((text, i) => ({ pageIndex: i, pageId: `P${id}-${i}`, text })),
@@ -190,6 +190,42 @@ describe("SyncRunner", () => {
 
 		expect(report).toMatchObject({ created: 0, updated: 0, unchanged: 1 });
 		expect(parseBlocks(vault.files.get("Work/Handwritten/Plan.md") ?? "").map((b) => b.text)).toEqual(["plan page"]);
+	});
+
+	it("keeps a note's text while every page waits to be read again", async () => {
+		await runner.run();
+		const before = new Map(vault.files);
+		/* What the server sends when no page has text but the notebook has titles. */
+		server.setPages(BIG_ID, []);
+
+		const report = await runner.run();
+
+		expect(report).toMatchObject({ updated: 0, waitingForOcr: 1 });
+		expect(vault.files).toEqual(before);
+		await expect(runner.takeServerText("Supernote/Ideas.md", [`P${BIG_ID}-0`])).rejects.toThrow("no text");
+	});
+
+	it("keeps a page's text while that page waits to be read again, then takes the new text", async () => {
+		await runner.run();
+		const path = "Supernote/Ideas.md";
+		const texts = () => parseBlocks(vault.files.get(path) ?? "").map((b) => b.text);
+		server.setPages(BIG_ID, [null, "second idea, re-read", null]);
+
+		expect(await runner.run()).toMatchObject({ updated: 1, waitingForOcr: 1 });
+		expect(texts()).toEqual(["first idea", "second idea, re-read", ""]);
+		expect(await runner.run()).toMatchObject({ updated: 0, waitingForOcr: 1 });
+
+		server.setPages(BIG_ID, ["first idea, re-read", "second idea, re-read", "third idea"]);
+		expect(await runner.run()).toMatchObject({ updated: 1, waitingForOcr: 0 });
+		expect(texts()).toEqual(["first idea, re-read", "second idea, re-read", "third idea"]);
+	});
+
+	it("clears a page the server read and found blank", async () => {
+		await runner.run();
+		server.setPages(BIG_ID, ["first idea", ""]);
+
+		expect(await runner.run()).toMatchObject({ updated: 1, waitingForOcr: 0 });
+		expect(parseBlocks(vault.files.get("Supernote/Ideas.md") ?? "").map((b) => b.text)).toEqual(["first idea", ""]);
 	});
 
 	it("waits for OCR, and doesn't overwrite an unrelated note of the same name", async () => {
